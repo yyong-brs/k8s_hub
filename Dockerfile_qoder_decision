@@ -40,6 +40,11 @@ RUN pip install \
 RUN FLASH_ATTN_CUDA_ARCHS=${FLASH_ATTN_CUDA_ARCHS} \
     pip install --no-build-isolation --no-deps flash-attn==2.8.3
 
+# pytorch/pytorch:*-devel 不含 git；pip install git+https:// 需要 git 二进制
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+
 # Decision Index 运行时（官方钉版 commit；依赖 hf-hub/httpx 已被上面钉版满足）
 RUN pip install --no-deps "git+https://github.com/apolinario/decision-index.git@25c6ec7b6b5f44a216c63c3a700de3a9c6d6699d"
 
