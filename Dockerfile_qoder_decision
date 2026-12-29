@@ -1,19 +1,25 @@
-FROM registry.cn-shanghai.aliyuncs.com/yydd/pytorch:2.9.0-cuda12.8-cudnn9-devel
+FROM pytorch/pytorch:2.9.0-cuda12.8-cudnn9-devel
 
+# MAX_JOBS 必须显式给：flash-attn setup.py 自动探测按"可用内存/9"算并行度，
+# 16GB 的 CI 机器上只会算出 1 个 job；显式设置后才走 NinjaBuildExtension 并行分支
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DEFAULT_TIMEOUT=120 \
-    PIP_RETRIES=10 \
+    PIP_RETRIES=5 \
     PYTHONUNBUFFERED=1 \
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
     CUDA_VISIBLE_DEVICES=0 \
     MAX_JOBS=4
 
+# 只编译 H800 需要的 sm_90：flash-attn 默认 FLASH_ATTN_CUDA_ARCHS="80;90;100;120"，
+# 每个架构都要完整编译一遍 CUDA 源，只保留 90 编译量约降到 1/4
+ARG FLASH_ATTN_CUDA_ARCHS=90
+
 # causal-conv1d 官方 wheel 是 cp311 的，Python 版本不对直接停
 RUN python -c "import sys; assert sys.version_info[:2] == (3, 11), sys.version" \
  && python -c "import torch; print('torch', torch.__version__); assert torch.__version__.startswith('2.9.0')"
 
-# 官方钉版依赖（inference/requirements.txt，flash-attn 需无隔离编译）
+# 官方钉版依赖（inference/requirements.txt）+ ninja（flash-attn 编译后端，缺失会退回很慢的 distutils 构建）
 RUN pip install \
       transformers==5.3.0 \
       accelerate==1.15.0 \
@@ -22,10 +28,16 @@ RUN pip install \
       huggingface-hub==1.4.1 \
       flash-linear-attention==0.4.2 \
       fla-core==0.4.2 \
- && pip install --no-build-isolation flash-attn==2.8.3
+      ninja
 
-# Decision Index 运行时（官方钉版 commit）
-RUN pip install "git+https://github.com/apolinario/decision-index.git@25c6ec7b6b5f44a216c63c3a700de3a9c6d6699d"
+# flash-attn：官方 release 无 cp311+cu12+torch2.9 的 wheel（cp311 只到 torch2.8），
+# setup.py 的 CachedWheelsCommand 下载 404 后回退源码编译；
+# torch/einops 已在镜像内，--no-deps 避免重新解析依赖
+RUN FLASH_ATTN_CUDA_ARCHS=${FLASH_ATTN_CUDA_ARCHS} \
+    pip install --no-build-isolation --no-deps flash-attn==2.8.3
+
+# Decision Index 运行时（官方钉版 commit；依赖 hf-hub/httpx 已被上面钉版满足）
+RUN pip install --no-deps "git+https://github.com/apolinario/decision-index.git@25c6ec7b6b5f44a216c63c3a700de3a9c6d6699d"
 
 # causal-conv1d 预编译 wheel（官方链接 + sha256 校验）
 RUN pip install --no-deps "https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.9cxx11abiTRUE-cp311-cp311-linux_x86_64.whl#sha256=815388d4c13bd1cc578f3a148c5892630c14c7ae455295f9ad52e648d1cb8d8b"
