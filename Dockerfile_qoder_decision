@@ -1,0 +1,42 @@
+FROM registry.cn-shanghai.aliyuncs.com/yydd/pytorch:2.9.0-cuda12.8-cudnn9-devel
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    CUDA_VISIBLE_DEVICES=0 \
+    MAX_JOBS=4
+
+# causal-conv1d 官方 wheel 是 cp311 的，Python 版本不对直接停
+RUN python -c "import sys; assert sys.version_info[:2] == (3, 11), sys.version" \
+ && python -c "import torch; print('torch', torch.__version__); assert torch.__version__.startswith('2.9.0')"
+
+# 官方钉版依赖（inference/requirements.txt，flash-attn 需无隔离编译）
+RUN pip install \
+      transformers==5.3.0 \
+      accelerate==1.15.0 \
+      safetensors==0.6.2 \
+      tokenizers==0.22.1 \
+      huggingface-hub==1.4.1 \
+      flash-linear-attention==0.4.2 \
+      fla-core==0.4.2 \
+ && pip install --no-build-isolation flash-attn==2.8.3
+
+# Decision Index 运行时（官方钉版 commit）
+RUN pip install "git+https://github.com/apolinario/decision-index.git@25c6ec7b6b5f44a216c63c3a700de3a9c6d6699d"
+
+# causal-conv1d 预编译 wheel（官方链接 + sha256 校验）
+RUN pip install --no-deps "https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.9cxx11abiTRUE-cp311-cp311-linux_x86_64.whl#sha256=815388d4c13bd1cc578f3a148c5892630c14c7ae455295f9ad52e648d1cb8d8b"
+
+# 挂载模式：权重不进镜像，运行时挂载到 /models/Qoder-Decision-1
+RUN mkdir -p /models/Qoder-Decision-1
+
+WORKDIR /models/Qoder-Decision-1
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)" || exit 1
+
+CMD ["python", "-B", "inference/serve_systemone.py", "--model-path", "/models/Qoder-Decision-1", "--port", "8000"]
