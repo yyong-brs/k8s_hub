@@ -1,7 +1,11 @@
 FROM pytorch/pytorch:2.9.0-cuda12.8-cudnn9-devel
 
 # MAX_JOBS 必须显式给：flash-attn setup.py 自动探测按"可用内存/9"算并行度，
-# 16GB 的 CI 机器上只会算出 1 个 job；显式设置后才走 NinjaBuildExtension 并行分支
+# 16GB 的 CI 机器上只会算出 1 个 job；显式设置后才走 NinjaBuildExtension 并行分支。
+# GitHub Actions 标准 runner 只有 16GB：setup.py 注释写明单 job 峰值约 8~9GB，
+# 4 个并行会把 runner 打 OOM（表现为 "hosted runner lost communication"），这里降到 2；
+# 内存更小的机器可用 --build-arg MAX_JOBS=1 覆盖
+ARG MAX_JOBS=2
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DEFAULT_TIMEOUT=120 \
     PIP_RETRIES=5 \
@@ -9,7 +13,7 @@ ENV PIP_NO_CACHE_DIR=1 \
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
     CUDA_VISIBLE_DEVICES=0 \
-    MAX_JOBS=4
+    MAX_JOBS=${MAX_JOBS}
 
 # 只编译 H800 需要的 sm_90：flash-attn 默认 FLASH_ATTN_CUDA_ARCHS="80;90;100;120"，
 # 每个架构都要完整编译一遍 CUDA 源，只保留 90 编译量约降到 1/4
