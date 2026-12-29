@@ -11,11 +11,20 @@ jobs:
 
       - name: Add swap (防 flash-attn 编译 OOM)
         run: |
-          sudo fallocate -l 12G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          df -h / || true
+          swapon --show || true
+          CUR_MB=$(free -m | awk '/^Swap:/{print $2}')
+          echo "current swap: ${CUR_MB}MB"
+          if [ "${CUR_MB:-0}" -lt 8000 ]; then
+            SWAPFILE=/swapfile_ga
+            sudo rm -f "$SWAPFILE"
+            sudo fallocate -l 8G "$SWAPFILE" || sudo dd if=/dev/zero of="$SWAPFILE" bs=1M count=8192 status=progress
+            sudo chmod 600 "$SWAPFILE"
+            sudo mkswap "$SWAPFILE"
+            sudo swapon "$SWAPFILE"
+          fi
           free -h
+          swapon --show
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
