@@ -5,7 +5,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -47,4 +47,4 @@ jobs:
           build-args: |
             MAX_JOBS=2
           cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          cache-to: type=gha,mode=min,ignore-error=true
