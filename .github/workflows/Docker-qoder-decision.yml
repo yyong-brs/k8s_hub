@@ -44,6 +44,8 @@ jobs:
           platforms: linux/amd64
           tags: registry.cn-shanghai.aliyuncs.com/yydd/calico:qoder-decision-1-27b-cu128
           push: true
+          provenance: false
+          sbom: false
           build-args: |
             MAX_JOBS=2
           cache-from: type=gha
